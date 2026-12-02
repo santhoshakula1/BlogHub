@@ -65,6 +65,31 @@ function clearDraft() {
     }
 }
 
+// Edits to an existing post are kept separately, one per post
+const EDIT_DRAFT_PREFIX = "bloghub_edit_draft_";
+const RETURN_KEY = "bloghub_return_to";
+
+
+// The login expired: log out, but keep everything the user has written
+function expireSession(notice, returnTo) {
+
+    try {
+
+        sessionStorage.setItem(NOTICE_KEY, notice);
+
+        if (returnTo) {
+
+            sessionStorage.setItem(RETURN_KEY, returnTo);
+        }
+
+    } catch (error) {
+        // storage unavailable: no notice
+    }
+
+    logout(true);
+}
+
+
 async function readJson(response) {
 
     try {
@@ -86,6 +111,7 @@ if (loginForm) {
 
     // Sent here because the session expired while writing a post?
     let resumeDraft = false;
+    let returnTo = null;
 
     try {
 
@@ -99,6 +125,10 @@ if (loginForm) {
 
             resumeDraft = true;
         }
+
+        returnTo = sessionStorage.getItem(RETURN_KEY);
+
+        sessionStorage.removeItem(RETURN_KEY);
 
     } catch (error) {
         // storage unavailable: no notice
@@ -126,6 +156,11 @@ if (loginForm) {
 
         message.textContent =
             "Logging in...";
+
+        const button = loginForm.querySelector("button");
+        let succeeded = false;
+
+        button.disabled = true;
 
         try {
 
@@ -182,11 +217,15 @@ if (loginForm) {
                         setTimeout(function () {
 
                 window.location.href =
-                    (resumeDraft && readDraft())
+                    returnTo ||
+                    ((resumeDraft && readDraft())
                         ? "/new-post"
-                        : "/profile";
+                        : "/profile");
 
             }, 500);
+
+            succeeded = true;
+
         } catch (error) {
 
             console.error(
@@ -196,6 +235,11 @@ if (loginForm) {
 
             message.textContent =
                 "Unable to connect to the server.";
+
+        } finally {
+
+            // stays disabled after success, until the next page opens
+            button.disabled = succeeded;
         }
 
     });
@@ -251,6 +295,11 @@ if (registerForm) {
 
         message.textContent = "Registering...";
 
+        const button = registerForm.querySelector("button");
+        let succeeded = false;
+
+        button.disabled = true;
+
         try {
 
             const response = await fetch(
@@ -291,6 +340,8 @@ if (registerForm) {
 
             }, 1500);
 
+            succeeded = true;
+
         } catch (error) {
 
             console.error(
@@ -300,6 +351,10 @@ if (registerForm) {
 
             message.textContent =
                 "Unable to connect to the server.";
+
+        } finally {
+
+            button.disabled = succeeded;
         }
 
     });
@@ -352,6 +407,14 @@ function logout(keepDraft) {
     if (!keepDraft) {
 
         clearDraft();
+
+        Object.keys(localStorage)
+            .filter(function (key) {
+                return key.startsWith(EDIT_DRAFT_PREFIX);
+            })
+            .forEach(function (key) {
+                localStorage.removeItem(key);
+            });
     }
 
     window.location.href =
@@ -574,6 +637,11 @@ async function createPost() {
         return;
     }
 
+    const button = document.querySelector("#postForm button");
+    let succeeded = false;
+
+    button.disabled = true;
+
     try {
 
         const response =
@@ -606,18 +674,9 @@ async function createPost() {
                 // the session expired: keep the draft, ask for a new login
                 saveDraft(title, content);
 
-                try {
-
-                    sessionStorage.setItem(
-                        NOTICE_KEY,
-                        "Your session expired. Log in again and your post will be waiting for you."
-                    );
-
-                } catch (error) {
-                    // storage unavailable: no notice
-                }
-
-                logout(true);
+                expireSession(
+                    "Your session expired. Log in again and your post will be waiting for you."
+                );
 
                 return;
             }
@@ -639,6 +698,8 @@ async function createPost() {
             return;
         }
 
+        succeeded = true;
+
         clearDraft();
 
         message.textContent =
@@ -659,6 +720,10 @@ async function createPost() {
 
         message.textContent =
             "Unable to connect to the server.";
+
+    } finally {
+
+        button.disabled = succeeded;
     }
 }
 
@@ -1004,9 +1069,29 @@ async function loadPostForEdit() {
 
         const post = await response.json();
 
-        document.getElementById("title").value = post.title;
+        let saved = null;
 
-        document.getElementById("content").value = post.content;
+        try {
+
+            saved = JSON.parse(
+                localStorage.getItem(EDIT_DRAFT_PREFIX + getPostId())
+            );
+
+        } catch (error) {
+            // unreadable or unavailable: show the published post
+        }
+
+        document.getElementById("title").value =
+            saved ? saved.title : post.title;
+
+        document.getElementById("content").value =
+            saved ? saved.content : post.content;
+
+        if (saved) {
+
+            message.textContent =
+                "Your unsaved changes were restored. Click Save Changes to publish them.";
+        }
 
     } catch (error) {
 
@@ -1034,6 +1119,11 @@ async function updatePost() {
 
     message.textContent = "Saving...";
 
+    const button = document.querySelector(".form-container form button");
+    let succeeded = false;
+
+    button.disabled = true;
+
     try {
 
         const response = await fetch("/api/posts/" + getPostId(), {
@@ -1053,7 +1143,26 @@ async function updatePost() {
 
         if (response.status === 401) {
 
-            logout();
+            try {
+
+                localStorage.setItem(
+                    EDIT_DRAFT_PREFIX + getPostId(),
+                    JSON.stringify({ title: title, content: content })
+                );
+
+            } catch (error) {
+
+                // cannot keep a copy, so stay on the page with the text
+                message.textContent =
+                    "Your session expired. Copy your text, then log in again.";
+
+                return;
+            }
+
+            expireSession(
+                "Your session expired. Log in again to finish your edit.",
+                "/edit-post/" + getPostId()
+            );
 
             return;
         }
@@ -1090,6 +1199,16 @@ async function updatePost() {
             return;
         }
 
+        succeeded = true;
+
+        try {
+
+            localStorage.removeItem(EDIT_DRAFT_PREFIX + getPostId());
+
+        } catch (error) {
+            // nothing to do
+        }
+
         window.location.href = "/blog/" + getPostId();
 
     } catch (error) {
@@ -1097,6 +1216,10 @@ async function updatePost() {
         console.error("Update post error:", error);
 
         message.textContent = "Unable to connect to the server.";
+
+    } finally {
+
+        button.disabled = succeeded;
     }
 }
 // Shows the Edit / Delete buttons on the blog page.
@@ -1198,7 +1321,7 @@ async function deletePost() {
 
         if (response.status === 401) {
 
-            logout();
+            logout(true);
 
             return;
         }
@@ -1289,7 +1412,7 @@ async function loadAdminUsers() {
 
         if (meResponse.status === 401) {
 
-            logout();
+            logout(true);
 
             return;
         }
@@ -1302,7 +1425,7 @@ async function loadAdminUsers() {
 
         if (response.status === 401) {
 
-            logout();
+            logout(true);
 
             return;
         }
@@ -1405,7 +1528,7 @@ async function deleteUser(userId, username) {
 
         if (response.status === 401) {
 
-            logout();
+            logout(true);
 
             return;
         }
