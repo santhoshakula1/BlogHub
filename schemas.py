@@ -80,18 +80,25 @@ class UserLogin(BaseModel):
     password: str
 
 
+
 class UserOut(BaseModel):
     id: int
     username: str
     email: str
     created_at: datetime
-    
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class AdminUserOut(BaseModel):
     id: int
     username: str
     email: str
     created_at: datetime | None = None
     is_admin: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
 
 class PostListOut(BaseModel):
     id: int
@@ -100,6 +107,7 @@ class PostListOut(BaseModel):
     author_id: int
     author: AuthorOut
     created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
     
 class PostOut(BaseModel):
     id: int
