@@ -1406,19 +1406,6 @@ async function loadAdminUsers() {
 
     try {
 
-        const meResponse = await fetch("/api/auth/me", {
-            headers: getAuthHeaders()
-        });
-
-        if (meResponse.status === 401) {
-
-            logout(true);
-
-            return;
-        }
-
-        const me = await meResponse.json();
-
         const response = await fetch("/api/admin/users", {
             headers: getAuthHeaders()
         });
