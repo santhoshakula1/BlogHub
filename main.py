@@ -34,7 +34,9 @@ from schemas import (
     UserCreate,
     UserOut,
     UserLogin,
-    AdminUserOut
+    AdminUserOut,
+    TokenOut,
+    MeOut
     
 )
 
@@ -45,6 +47,7 @@ from utils.auth import (
 )
 
 from utils.password import (
+    DUMMY_HASH,
     hash_password,
     verify_password
     
@@ -243,8 +246,24 @@ def new_post_page(request: Request):
             "request": request
         }
     )
+def require_post_exists(db: Session, post_id: int):
+
+    exists = db.query(Post.id).filter(Post.id == post_id).first()
+
+    if not exists:
+
+        raise HTTPException(
+            status_code=404,
+            detail="Post not found"
+        )
 @app.get("/edit-post/{post_id}")
-def edit_post_page(request: Request, post_id: int):
+def edit_post_page(
+    request: Request,
+    post_id: int,
+    db: Session = Depends(get_db)
+):
+
+    require_post_exists(db, post_id)
 
     return templates.TemplateResponse(
         request=request,
@@ -259,8 +278,11 @@ def edit_post_page(request: Request, post_id: int):
 @app.get("/blog/{post_id}")
 def blog_page(
     request: Request,
-    post_id: int
+    post_id: int,
+    db: Session = Depends(get_db)
 ):
+
+    require_post_exists(db, post_id)
 
     return templates.TemplateResponse(
         request=request,
@@ -270,8 +292,6 @@ def blog_page(
             "post_id": post_id
         }
     )
-
-
 # =========================================================
 # POST APIs
 # =========================================================
@@ -571,19 +591,46 @@ def delete_user(
 
     return {"message": "User and their posts deleted successfully"}
 
-@app.post("/api/auth/login")
+@app.post("/api/auth/login", response_model=TokenOut)
 @limiter.limit("5/minute")
-def login_user( request: Request, user_data: UserLogin, db: Session = Depends(get_db) ):
-    user = db.query(User).filter( func.lower(User.username) == user_data.username.strip().lower() ).first()
-    if not user: 
-        raise HTTPException(status_code=401, detail="Invalid username or password" ) 
-    password_valid = verify_password( user_data.password, user.password_hash ) 
-    if not password_valid: 
-        raise HTTPException( status_code=401, detail="Invalid username or password" ) 
-    access_token = create_access_token(
-        data={ "sub": str(user.id) } )
-    return { "access_token": access_token, "token_type": "bearer" }
+def login_user(
+    request: Request,
+    user_data: UserLogin,
+    db: Session = Depends(get_db)
+):
 
+    user = db.query(User).filter(
+        func.lower(User.username) == user_data.username.strip().lower()
+    ).first()
+
+    # Always run one password check, even for an unknown username, so both
+    # failures take about the same time and give the same message.
+    password_valid = verify_password(
+        user_data.password,
+        user.password_hash if user else DUMMY_HASH
+    )
+
+    if not user or not password_valid:
+
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid username or password"
+        )
+
+    access_token = create_access_token(
+        data={"sub": str(user.id)}
+    )
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer"
+    }
+
+
+@app.get("/api/auth/me", response_model=MeOut)
+def get_me(current_user: User = Depends(get_current_user)):
+
+    return current_user
 @app.get("/api/auth/me") 
 def get_me( current_user: User = Depends(get_current_user) ): 
     return { "id": current_user.id, "username": current_user.username, "email": current_user.email, "created_at": current_user.created_at ,"is_admin": current_user.is_admin }

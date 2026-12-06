@@ -80,6 +80,19 @@ class UserLogin(BaseModel):
     password: str
 
 
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str
+
+
+class MeOut(BaseModel):
+    id: int
+    username: str
+    email: str
+    created_at: datetime | None = None
+    is_admin: bool
+
+    model_config = ConfigDict(from_attributes=True)
 
 class UserOut(BaseModel):
     id: int

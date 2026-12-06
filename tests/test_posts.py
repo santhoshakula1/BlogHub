@@ -462,3 +462,17 @@ def test_delete_post_with_invalid_id(client, test_user):
     )
 
     assert response.status_code == 422
+    
+def test_missing_blog_page_returns_404(client):
+    assert client.get("/blog/99999").status_code == 404
+    assert client.get("/edit-post/99999").status_code == 404
+
+
+def test_existing_blog_page_loads(client, test_user, db_session):
+    post = Post(title="Page test", content="Body", author_id=test_user.id)
+    db_session.add(post)
+    db_session.commit()
+    db_session.refresh(post)
+
+    assert client.get(f"/blog/{post.id}").status_code == 200
+    assert client.get(f"/edit-post/{post.id}").status_code == 200

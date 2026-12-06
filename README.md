@@ -70,7 +70,7 @@ Built end to end with a **FastAPI** REST backend, a **PostgreSQL** database mana
 | Templates | Jinja2 | Serves the HTML pages |
 | Front end | Vanilla JavaScript, CSS | `fetch` with `async/await`, DOM updates, `localStorage`, responsive CSS |
 | Config | python-dotenv | Secrets and the database URL stay out of the code |
-| Tests | pytest + FastAPI TestClient | About 45 tests against a separate database |
+| Tests | pytest + FastAPI TestClient | 53 tests against a separate database |
 
 ---
 
@@ -126,7 +126,7 @@ Activate the virtual environment:
 pip install -r requirements.txt
 ```
 
-Prefer [uv](https://docs.astral.sh/uv/)? Run `uv sync` instead.
+Prefer [uv](https://docs.astral.sh/uv/)? Run `uv sync` instead. It also installs the test tools (pytest and pytest-cov).
 
 **3. Create an empty database** (with `psql` or pgAdmin)
 
@@ -328,7 +328,6 @@ ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 ```
 
-If tests fail with `429 Too many attempts`, add `RATE_LIMIT_ENABLED=false` to this file.
 
 **3. Run pytest**
 
@@ -403,7 +402,7 @@ The proxy flags make rate limits count each visitor's real IP address instead of
 - [x] Proper email format validation
 - [x] Rate limiting and security headers
 - [x] Admin panel
-- [x] Automated tests with `pytest` (about 45 tests)
+- [x] Automated tests with `pytest` (53 tests)
 - [ ] CI workflow that runs the tests on every push
 - [ ] Author pages and an edit-profile page (using `bio`)
 - [ ] Comments, likes and post categories
