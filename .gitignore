@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+.env.test
 
 # Python junk
 venv/
@@ -21,3 +22,16 @@ Thumbs.db
 
 .postman/
 postman/globals/
+# Test coverage
+.coverage
+.coverage.*
+htmlcov/
+# Python compiled files
+*.py[cod]
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+# Images - do not upload
+/Images/
