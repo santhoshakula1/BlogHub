@@ -79,3 +79,22 @@ def test_login_token_contains_user_id(client, test_user):
 
     assert decoded_token["sub"] == str(test_user.id)
     assert "exp" in decoded_token
+def test_login_is_rate_limited(client):
+    from main import limiter
+
+    limiter.reset()
+    limiter.enabled = True
+    try:
+        statuses = [
+            client.post(
+                "/api/auth/login",
+                json={"username": "nobody", "password": "wrong-password"}
+            ).status_code
+            for _ in range(6)
+        ]
+    finally:
+        limiter.enabled = False
+        limiter.reset()
+
+    assert statuses[:5] == [401] * 5
+    assert statuses[5] == 429

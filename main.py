@@ -631,7 +631,3 @@ def login_user(
 def get_me(current_user: User = Depends(get_current_user)):
 
     return current_user
-@app.get("/api/auth/me") 
-def get_me( current_user: User = Depends(get_current_user) ): 
-    return { "id": current_user.id, "username": current_user.username, "email": current_user.email, "created_at": current_user.created_at ,"is_admin": current_user.is_admin }
-

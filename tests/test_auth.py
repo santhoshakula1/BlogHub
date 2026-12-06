@@ -140,3 +140,49 @@ def test_register_invalid_data(client, payload):
     )
 
     assert response.status_code == 422
+def test_register_duplicate_username_ignores_capitalization(client):
+    first = {
+        "username": "Anita",
+        "email": "anita@example.com",
+        "password": "StrongPass@123"
+    }
+    second = {
+        "username": "anita",
+        "email": "other@example.com",
+        "password": "StrongPass@123"
+    }
+
+    assert client.post("/api/auth/register", json=first).status_code == 200
+    assert client.post("/api/auth/register", json=second).status_code == 400
+
+
+def test_register_duplicate_email_ignores_capitalization(client):
+    first = {
+        "username": "firstperson",
+        "email": "person@example.com",
+        "password": "StrongPass@123"
+    }
+    second = {
+        "username": "secondperson",
+        "email": "PERSON@example.com",
+        "password": "StrongPass@123"
+    }
+
+    assert client.post("/api/auth/register", json=first).status_code == 200
+    assert client.post("/api/auth/register", json=second).status_code == 400
+
+
+def test_register_cannot_make_yourself_admin(client, db_session):
+    payload = {
+        "username": "sneaky",
+        "email": "sneaky@example.com",
+        "password": "StrongPass@123",
+        "is_admin": True
+    }
+
+    response = client.post("/api/auth/register", json=payload)
+
+    assert response.status_code == 200
+
+    user = db_session.query(User).filter(User.username == "sneaky").first()
+    assert user.is_admin is False
