@@ -445,12 +445,24 @@ def update_post(
     post.content = post_data.content
     post.updated_at = func.now()
 
-    db.commit()
+    try:
 
-    db.refresh(post)
+        db.commit()
+
+        db.refresh(post)
+
+    except Exception:
+
+        db.rollback()
+
+        logger.exception("Could not update post")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not update post"
+        )
 
     return post
-
 
 @app.delete(
     "/api/posts/{post_id}"
@@ -479,14 +491,26 @@ def delete_post(
             detail="You can only delete your own posts"
         )
 
-    db.delete(post)
+    try:
 
-    db.commit()
+        db.delete(post)
+
+        db.commit()
+
+    except Exception:
+
+        db.rollback()
+
+        logger.exception("Could not delete post")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not delete post"
+        )
 
     return {
         "message": "Post deleted successfully"
     }
-
 
 
 

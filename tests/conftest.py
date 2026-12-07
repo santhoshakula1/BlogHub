@@ -24,9 +24,7 @@ test_settings = dotenv_values(TEST_ENV_FILE)
 for key, value in test_settings.items():
     if value is not None:
         os.environ[key] = value
-for key, value in test_settings.items():
-    if value is not None:
-        os.environ[key] = value
+
 
 # Tests make many logins and sign-ups from one address, so switch the
 # limiter off here instead of relying on what is in .env.test.
