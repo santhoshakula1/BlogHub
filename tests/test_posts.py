@@ -476,3 +476,24 @@ def test_existing_blog_page_loads(client, test_user, db_session):
 
     assert client.get(f"/blog/{post.id}").status_code == 200
     assert client.get(f"/edit-post/{post.id}").status_code == 200
+def test_updated_at_is_empty_for_new_post_and_set_after_edit(client, test_user):
+    token = create_access_token(data={"sub": str(test_user.id)})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    created = client.post(
+        "/api/posts",
+        json={"title": "First", "content": "Body"},
+        headers=headers
+    )
+    assert created.status_code == 200
+    assert created.json()["updated_at"] is None
+
+    post_id = created.json()["id"]
+
+    edited = client.put(
+        f"/api/posts/{post_id}",
+        json={"title": "First edited", "content": "Body edited"},
+        headers=headers
+    )
+    assert edited.status_code == 200
+    assert edited.json()["updated_at"] is not None

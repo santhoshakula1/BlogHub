@@ -25,14 +25,23 @@ class Post(Base):
 
     author_id: Mapped[int] = mapped_column(
         ForeignKey("users.id"),
-        nullable=False
+        nullable=False,
+        index=True
     )
 
     author = relationship(
         "User",
         back_populates="posts"
     )
+
     created_at: Mapped[datetime] = mapped_column(
-           DateTime(timezone=True),
-           server_default=func.now()
-       )
+        DateTime(timezone=True),
+        server_default=func.now(),
+        index=True
+    )
+
+    # Empty (NULL) until the post is edited for the first time.
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )

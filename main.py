@@ -442,8 +442,8 @@ def update_post(
         )
 
     post.title = post_data.title
-
     post.content = post_data.content
+    post.updated_at = func.now()
 
     db.commit()
 
