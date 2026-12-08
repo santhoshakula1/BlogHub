@@ -114,9 +114,19 @@
                     .getElementById(
                         "blogAuthor"
                     )
-                    .innerText =
+                    let byline =
                     "By " + blog.author.username +
                     " · " + formatDate(blog.created_at);
+
+                if (blog.updated_at) {
+
+                    byline +=
+                        " · edited " + formatDate(blog.updated_at);
+                }
+
+                document
+                    .getElementById("blogAuthor")
+                    .innerText = byline;
 
                 document
                     .getElementById(
@@ -138,15 +148,20 @@
         }
 
 
-        function copyLink() {
+        async function copyLink() {
 
-            navigator.clipboard.writeText(
-                window.location.href
-            );
+            try {
 
-            alert(
-                "Link copied!"
-            );
+                await navigator.clipboard.writeText(
+                    window.location.href
+                );
+
+                alert("Link copied!");
+
+            } catch (error) {
+
+                alert("Could not copy. Please copy the address from the browser bar.");
+            }
         }
 
 
@@ -166,13 +181,15 @@
 
         function shareEmail() {
 
-            const url =
-                window.location.href;
+            const subject =
+                encodeURIComponent("Check this blog");
+
+            const body =
+                encodeURIComponent(window.location.href);
 
             window.location.href =
-                `mailto:?subject=Check this blog&body=${url}`;
+                `mailto:?subject=${subject}&body=${body}`;
         }
-
 
         getBlog();
 

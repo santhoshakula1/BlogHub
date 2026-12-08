@@ -20,6 +20,7 @@ Built end to end with a **FastAPI** REST backend, a **PostgreSQL** database mana
 - [Validation rules](#validation-rules)
 - [Security and reliability](#security-and-reliability)
 - [Running the tests](#running-the-tests)
+- [Continuous integration](#continuous-integration)
 - [Database migrations](#database-migrations)
 - [Deploying](#deploying)
 - [Known limitations](#known-limitations)
@@ -39,7 +40,7 @@ Built end to end with a **FastAPI** REST backend, a **PostgreSQL** database mana
 - Profile page showing your account details (id, username, email, join date).
 - Share a post by copying the link, or through WhatsApp or email.
 - Dark mode, remembered between visits, and a layout that adapts to tablets and phones.
-- A friendly 404 page for wrong web addresses.
+- A friendly 404 page for wrong web addresses and for posts that don't exist.
 
 **Access control**
 - Only the **author** can edit a post. Only the **author or an admin** can delete it.
@@ -70,7 +71,8 @@ Built end to end with a **FastAPI** REST backend, a **PostgreSQL** database mana
 | Templates | Jinja2 | Serves the HTML pages |
 | Front end | Vanilla JavaScript, CSS | `fetch` with `async/await`, DOM updates, `localStorage`, responsive CSS |
 | Config | python-dotenv | Secrets and the database URL stay out of the code |
-| Tests | pytest + FastAPI TestClient | 60 tests against a separate database |
+| Tests | pytest + FastAPI TestClient | 61 tests against a separate database |
+| CI | GitHub Actions | Builds the schema from migrations, checks they match the models, runs the tests |
 
 ---
 
@@ -82,19 +84,20 @@ BlogHub/
 ├── schemas.py              # Pydantic request / response models and validation
 ├── models/
 │   ├── user.py             # User table (is_admin flag, posts relationship)
-│   └── post.py             # Post table (author foreign key, created_at)
+│   └── post.py             # Post table (author foreign key, created_at, updated_at)
 ├── utils/
 │   ├── auth.py             # JWT creation, get_current_user, get_current_admin
 │   └── password.py         # Argon2id hashing and verification
 ├── database/
 │   └── database.py         # Engine, session, get_db dependency
-├── alembic/                # Migration environment and 6 revisions
+├── alembic/                # Migration environment and 7 revisions
 ├── templates/              # Jinja2 pages: index, login, register, profile,
 │                           #   blog, new_post, edit_post, admin, 404
 ├── static/
 │   ├── css/style.css       # Styling, dark mode, responsive breakpoints
 │   └── js/app.js           # Front-end logic (auth, posts, drafts, admin)
 ├── tests/                  # pytest suite (auth, JWT, posts, admin, passwords)
+├── .github/workflows/ci.yml  # GitHub Actions: migrations check + tests
 ├── alembic.ini
 ├── .env.example            # Template for the required settings
 ├── pyproject.toml          # Project metadata and dependencies (uv)
@@ -209,9 +212,9 @@ Authorization: Bearer <token>
 | `POST` | `/api/auth/login` | Anyone | 5 per minute per IP. Returns `access_token` and `token_type`. `401` for wrong details. |
 | `GET` | `/api/auth/me` | Logged-in user | Returns `id`, `username`, `email`, `created_at`, `is_admin`. |
 | `GET` | `/api/posts?limit=10&offset=0` | Anyone | A page of posts with short previews. `limit` is 1 to 50. |
-| `GET` | `/api/posts/{id}` | Anyone | The full post. `404` if missing. |
+| `GET` | `/api/posts/{id}` | Anyone | The full post, including `updated_at` (empty until first edited). `404` if missing. |
 | `POST` | `/api/posts` | Logged-in user | 30 per hour per IP. |
-| `PUT` | `/api/posts/{id}` | Post author | `403` for anyone else. |
+| `PUT` | `/api/posts/{id}` | Post author | Sets `updated_at`. `403` for anyone else. |
 | `DELETE` | `/api/posts/{id}` | Post author or admin | `403` for anyone else. |
 | `GET` | `/api/admin/users` | Admin | Lists all users. |
 | `DELETE` | `/api/admin/users/{id}` | Admin | Regular users only. Their posts are deleted too. |
@@ -249,6 +252,7 @@ curl -X POST http://127.0.0.1:8000/api/posts \
 | `/admin` | Admin panel: list and delete users |
 
 Page routes only serve the HTML shell. The page then loads its data from the API with JavaScript.
+Opening `/blog/{id}` or `/edit-post/{id}` for a post that doesn't exist shows the 404 page.
 
 ---
 
@@ -275,9 +279,10 @@ Page routes only serve the HTML shell. The page then loads its data from the API
 | `content` | text | Required |
 | `author_id` | integer | Foreign key to `users.id` |
 | `created_at` | timestamp with time zone | Set by the database (`now()`) |
+| `updated_at` | timestamp with time zone, optional | Empty until the post is first edited |
 
 One user has many posts. Deleting a user deletes all of their posts.
-
+`author_id` and `created_at` are indexed, because the home page sorts by date and looks posts up by author.
 ---
 
 ## Validation rules
@@ -300,9 +305,9 @@ One user has many posts. Deleting a user deletes all of their posts.
 | **Rate limiting** | Per IP address: login 5 per minute, registration 10 per hour, new posts 30 per hour. Too many attempts get a clear "please wait" message and a `Retry-After` header. |
 | **Strong secrets enforced** | The app will not start if `SECRET_KEY` is missing, shorter than 32 characters or an example value, or if `ALGORITHM` is not a supported HMAC type. |
 | **Password storage** | Argon2id salted hashes only. Plain passwords are never stored or logged. |
-| **Same message for bad login** | A wrong username and a wrong password both return "Invalid username or password". |
+| **Same message for bad login** | A wrong username and a wrong password both return "Invalid username or password" and take about the same time, so usernames can't be guessed from response speed. |
 | **Security headers** | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy` on every response. `Strict-Transport-Security` is added over HTTPS. |
-| **Safe errors and logs** | Server problems are logged with Python `logging`. Database values are hidden from error messages. |
+| **Safe errors and logs** | Server problems are logged with Python `logging`. Database values are hidden from error messages. A failed save, edit or delete is rolled back, logged, and answered with a clean 500. |
 | **XSS-safe pages** | Text from users is inserted into pages as plain text, never as HTML. |
 | **Resilient database connection** | `pool_pre_ping` re-checks a connection before use, so a restarted database does not cause errors. |
 | **Privilege escalation blocked** | The sign-up form cannot set `is_admin`. |
@@ -341,15 +346,25 @@ The tests refuse to start if `.env.test` is missing or if the database is not na
 
 | File | Covers |
 |---|---|
-| `test_auth.py` | Registration, duplicates, invalid data |
-| `test_login.py` | Login success and failure, token contents |
+| `test_auth.py` | Registration, duplicates (including different capitalization), invalid data, sign-up cannot set `is_admin` |
+| `test_login.py` | Login success and failure, token contents, login rate limit |
 | `test_jwt.py` | `/api/auth/me` with valid, missing, invalid and malformed tokens |
 | `test_password.py` | Hashing and verification |
-| `test_posts.py` | Create, list, paginate, read, update and delete, including permission checks |
+| `test_posts.py` | Create, list, paginate, read, update and delete (including `updated_at`), permission checks, 404 for missing post pages |
 | `test_admin.py`, `test_admin_delete.py` | Admin-only access, deleting users, protected admins |
-| `test_setup.py` | The home page loads |
+| `test_setup.py` | The home page loads, security headers are present |
 
 For a coverage report: `pytest --cov`.
+
+## Continuous integration
+
+Every push to `main` and every pull request runs a GitHub Actions workflow (`.github/workflows/ci.yml`) that:
+
+1. Starts a temporary PostgreSQL 16 database.
+2. Builds the schema from an empty database using only the Alembic migrations, then runs `alembic check` to confirm the models and migrations agree.
+3. Runs the full `pytest` suite against a separate test database.
+
+A red cross on a commit means a test or a migration failed. Open the **Actions** tab on GitHub to see which step.
 
 ---
 
@@ -365,7 +380,7 @@ alembic upgrade head
 To undo the latest migration: `alembic downgrade -1`.
 
 Read the generated file before applying it. Autogenerate can miss things.
-
+Run `alembic check` to confirm every model change has a migration. CI runs it too.
 ---
 
 ## Deploying
@@ -390,7 +405,6 @@ The proxy flags make rate limits count each visitor's real IP address instead of
 - **Rate limits are kept in memory.** They reset when the app restarts and are not shared between several running copies.
 - **`bio` is not used yet.** The column exists, but no endpoint or page reads or writes it.
 - **Posts are plain text.** There is no Markdown or image support.
-- **No `updated_at`** on posts, so edits are not shown.
 - **No password reset, email verification or token refresh.** A login lasts until the token expires.
 - **Front-end code is in one file** (`static/js/app.js`).
 
@@ -402,8 +416,8 @@ The proxy flags make rate limits count each visitor's real IP address instead of
 - [x] Proper email format validation
 - [x] Rate limiting and security headers
 - [x] Admin panel
-- [x] Automated tests with pytest (60 tests)
-- [ ] CI workflow that runs the tests on every push
+- [x] Automated tests with pytest (61 tests)
+- [x] CI workflow (GitHub Actions: migrations check and pytest on every push)
 - [ ] Author pages and an edit-profile page (using `bio`)
 - [ ] Comments, likes and post categories
 - [ ] Search
